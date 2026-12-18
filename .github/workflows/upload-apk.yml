@@ -1,0 +1,96 @@
+name: Build and Upload NokorLauncher APK
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "Release notes"
+        required: false
+        type: string
+        default: "Automatic build from GitHub Actions"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nokorlauncher-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Locate APK and calculate checksum
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find . -type f -path '*/build/outputs/apk/*/*.apk' ! -name '*androidTest*' | head -n 1)"
+          if [ -z "$APK" ]; then
+            echo "No APK found. Check the Gradle assembleDebug task and module configuration."
+            exit 1
+          fi
+          mkdir -p release
+          cp "$APK" release/NokorLauncher-debug.apk
+          echo "path=release/NokorLauncher-debug.apk" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum release/NokorLauncher-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK as GitHub Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NokorLauncher-APK-${{ github.run_number }}
+          path: release/NokorLauncher-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload APK to NokorLauncher website (optional until server endpoint is enabled)
+        if: ${{ secrets.NOKOR_UPDATE_TOKEN != '' && vars.NOKOR_WEBSITE_URL != '' }}
+        env:
+          WEBSITE_URL: ${{ vars.NOKOR_WEBSITE_URL }}
+          UPDATE_TOKEN: ${{ secrets.NOKOR_UPDATE_TOKEN }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+          APK_SHA256: ${{ steps.apk.outputs.sha256 }}
+          RELEASE_NOTES: ${{ inputs.release_notes || 'Automatic build from GitHub Actions' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_URL="${WEBSITE_URL%/}"
+          echo "Uploading APK to ${BASE_URL}/api/ci/releases"
+          curl --fail-with-body --show-error --silent \
+            -X POST "${BASE_URL}/api/ci/releases" \
+            -H "Authorization: Bearer ${UPDATE_TOKEN}" \
+            -F "package_name=vvc.nokorlauncher.mc" \
+            -F "version_name=${GITHUB_RUN_NUMBER}" \
+            -F "version_code=${GITHUB_RUN_NUMBER}" \
+            -F "sha256=${APK_SHA256}" \
+            -F "release_notes=${RELEASE_NOTES}" \
+            -F "apk=@${APK_PATH};type=application/vnd.android.package-archive"
+
+      - name: Explain website upload configuration
+        if: ${{ secrets.NOKOR_UPDATE_TOKEN == '' || vars.NOKOR_WEBSITE_URL == '' }}
+        run: |
+          echo "::notice::APK build is saved as a GitHub Actions artifact. Configure NOKOR_WEBSITE_URL and NOKOR_UPDATE_TOKEN to enable website upload."
