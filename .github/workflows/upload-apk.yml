@@ -77,7 +77,6 @@ jobs:
           retention-days: 30
 
       - name: Upload APK to NokorLauncher website (optional until server endpoint is enabled)
-        if: ${{ secrets.NOKOR_UPDATE_TOKEN != '' && vars.NOKOR_WEBSITE_URL != '' }}
         env:
           WEBSITE_URL: ${{ vars.NOKOR_WEBSITE_URL }}
           UPDATE_TOKEN: ${{ secrets.NOKOR_UPDATE_TOKEN }}
@@ -87,6 +86,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ -z "$UPDATE_TOKEN" ] || [ -z "$WEBSITE_URL" ]; then
+            echo "::notice::Website upload skipped. Configure NOKOR_UPDATE_TOKEN secret and NOKOR_WEBSITE_URL variable."
+            exit 0
+          fi
           BASE_URL="${WEBSITE_URL%/}"
           echo "Uploading APK to ${BASE_URL}/api/ci/releases"
           curl --fail-with-body --show-error --silent \
@@ -99,7 +102,3 @@ jobs:
             -F "release_notes=${RELEASE_NOTES}" \
             -F "apk=@${APK_PATH};type=application/vnd.android.package-archive"
 
-      - name: Explain website upload configuration
-        if: ${{ secrets.NOKOR_UPDATE_TOKEN == '' || vars.NOKOR_WEBSITE_URL == '' }}
-        run: |
-          echo "::notice::APK build is saved as a GitHub Actions artifact. Configure NOKOR_WEBSITE_URL and NOKOR_UPDATE_TOKEN to enable website upload."
