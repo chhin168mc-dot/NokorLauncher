@@ -31,11 +31,6 @@ on:
         required: false
         default: ""
         type: string
-      api_url:
-        description: "Update API base URL"
-        required: true
-        default: "https://www.nokorlauncher.dpdns.org"
-        type: string
 
 permissions:
   contents: read
@@ -54,8 +49,6 @@ jobs:
           APK_PATH: ${{ inputs.apk_path }}
           VERSION: ${{ inputs.version }}
           VERSION_CODE: ${{ inputs.version_code }}
-          ABI: ${{ inputs.abi }}
-          API_URL: ${{ inputs.api_url }}
           ADMIN_TOKEN: ${{ secrets.UPDATE_ADMIN_TOKEN }}
         shell: bash
         run: |
@@ -65,7 +58,7 @@ jobs:
             exit 1
           fi
           if [[ "$APK_PATH" = /* || "$APK_PATH" == ..* || "$APK_PATH" == *"/../"* ]]; then
-            echo "::error::APK_PATH must be a relative path inside the repository"
+            echo "::error::APK_PATH must be a relative path inside this repository"
             exit 1
           fi
           if [[ "$APK_PATH" != *.apk || ! -f "$APK_PATH" ]]; then
@@ -80,10 +73,6 @@ jobs:
             echo "::error::Invalid version format"
             exit 1
           fi
-          if [[ ! "$API_URL" =~ ^https:// ]]; then
-            echo "::error::API URL must use HTTPS"
-            exit 1
-          fi
           echo "APK found: $APK_PATH"
           ls -lh "$APK_PATH"
 
@@ -94,12 +83,11 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
           ABI: ${{ inputs.abi }}
           NOTES: ${{ inputs.notes }}
-          API_URL: ${{ inputs.api_url }}
           ADMIN_TOKEN: ${{ secrets.UPDATE_ADMIN_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          API_URL="${API_URL%/}"
+          API_URL="https://www.nokorlauncher.dpdns.org"
           curl --fail-with-body --silent --show-error \
             --retry 2 --retry-delay 3 \
             --request POST "${API_URL}/api/v1/admin/releases" \
