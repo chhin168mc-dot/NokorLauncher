@@ -1,0 +1,116 @@
+name: Publish APK to NokorLauncher Update API
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_path:
+        description: "Path to an already-built APK inside this repository"
+        required: true
+        default: "release/NokorLauncher.apk"
+        type: string
+      version:
+        description: "Release version, for example 1.2.0"
+        required: true
+        type: string
+      version_code:
+        description: "Android versionCode (must be greater than the latest release)"
+        required: true
+        type: string
+      abi:
+        description: "Android ABI contained in this APK"
+        required: true
+        default: "arm64-v8a"
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - x86
+          - x86_64
+      notes:
+        description: "Release notes"
+        required: false
+        default: ""
+        type: string
+      api_url:
+        description: "Update API base URL"
+        required: true
+        default: "https://www.nokorlauncher.dpdns.org"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Upload APK and publish release metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate APK and release inputs
+        env:
+          APK_PATH: ${{ inputs.apk_path }}
+          VERSION: ${{ inputs.version }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          ABI: ${{ inputs.abi }}
+          API_URL: ${{ inputs.api_url }}
+          ADMIN_TOKEN: ${{ secrets.UPDATE_ADMIN_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$ADMIN_TOKEN" ]]; then
+            echo "::error::Missing repository secret UPDATE_ADMIN_TOKEN"
+            exit 1
+          fi
+          if [[ "$APK_PATH" = /* || "$APK_PATH" == ..* || "$APK_PATH" == *"/../"* ]]; then
+            echo "::error::APK_PATH must be a relative path inside the repository"
+            exit 1
+          fi
+          if [[ "$APK_PATH" != *.apk || ! -f "$APK_PATH" ]]; then
+            echo "::error::APK file not found or path does not end in .apk: $APK_PATH"
+            exit 1
+          fi
+          if [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::version_code must be a positive integer"
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[A-Za-z0-9._+-]{1,80}$ ]]; then
+            echo "::error::Invalid version format"
+            exit 1
+          fi
+          if [[ ! "$API_URL" =~ ^https:// ]]; then
+            echo "::error::API URL must use HTTPS"
+            exit 1
+          fi
+          echo "APK found: $APK_PATH"
+          ls -lh "$APK_PATH"
+
+      - name: Upload APK and register release
+        env:
+          APK_PATH: ${{ inputs.apk_path }}
+          VERSION: ${{ inputs.version }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          ABI: ${{ inputs.abi }}
+          NOTES: ${{ inputs.notes }}
+          API_URL: ${{ inputs.api_url }}
+          ADMIN_TOKEN: ${{ secrets.UPDATE_ADMIN_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API_URL="${API_URL%/}"
+          curl --fail-with-body --silent --show-error \
+            --retry 2 --retry-delay 3 \
+            --request POST "${API_URL}/api/v1/admin/releases" \
+            --header "X-Admin-Token: ${ADMIN_TOKEN}" \
+            --form-string "version=${VERSION}" \
+            --form-string "version_code=${VERSION_CODE}" \
+            --form-string "abi=${ABI}" \
+            --form-string "package_name=vvc.nokorlauncher.mc" \
+            --form-string "notes=${NOTES}" \
+            --form "file=@${APK_PATH};type=application/vnd.android.package-archive" \
+            --output response.json
+          cat response.json
+          echo
+          echo "Release published. Check the app update endpoint after confirming the API response."
