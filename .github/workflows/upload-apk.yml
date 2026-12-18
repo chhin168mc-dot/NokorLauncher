@@ -58,6 +58,15 @@ jobs:
           cp "$APK" release/NokorLauncher-debug.apk
           echo "path=release/NokorLauncher-debug.apk" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum release/NokorLauncher-debug.apk | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          ANALYZER="$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)"
+          if [ -z "$ANALYZER" ]; then
+            echo "apkanalyzer not found in Android SDK"
+            exit 1
+          fi
+          VERSION_CODE="$("$ANALYZER" manifest version-code release/NokorLauncher-debug.apk)"
+          VERSION_NAME="$("$ANALYZER" manifest version-name release/NokorLauncher-debug.apk)"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK as GitHub Actions artifact
         uses: actions/upload-artifact@v4
@@ -84,8 +93,8 @@ jobs:
             -X POST "${BASE_URL}/api/ci/releases" \
             -H "Authorization: Bearer ${UPDATE_TOKEN}" \
             -F "package_name=vvc.nokorlauncher.mc" \
-            -F "version_name=${GITHUB_RUN_NUMBER}" \
-            -F "version_code=${GITHUB_RUN_NUMBER}" \
+            -F "version_name=${{ steps.apk.outputs.version_name }}" \
+            -F "version_code=${{ steps.apk.outputs.version_code }}" \
             -F "sha256=${APK_SHA256}" \
             -F "release_notes=${RELEASE_NOTES}" \
             -F "apk=@${APK_PATH};type=application/vnd.android.package-archive"
